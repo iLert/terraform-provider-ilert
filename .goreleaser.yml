@@ -28,6 +28,13 @@ builds:
       - goos: darwin
         goarch: "386"
     binary: "{{ .ProjectName }}_v{{ .Version }}"
+    hooks:
+      post:
+        # Signs and notarizes the darwin binaries in place (a no-op for the
+        # other targets), so the signed binaries are what goes into the zips
+        # and the SHA256SUMS. See the script for the configuration.
+        - cmd: ./scripts/macos-sign.sh "{{ .Os }}" "{{ .Path }}" "{{ .ProjectName }}"
+          output: true
 archives:
   - format: zip
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
