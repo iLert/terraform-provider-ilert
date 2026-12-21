@@ -67,6 +67,6 @@ Telemetry sources can be imported using the `id`, e.g.
 $ terraform import ilert_telemetry_source.main 123456789
 ```
 
-`labels` and `team` are not captured by the import, matching the way `team` behaves on every other resource: both are managed only once declared, and the import has no configuration to read that from. The first plan after importing re-asserts whatever the configuration declares.
+The import takes every label of the telemetry source into the state, except the reserved `ilert.com/discovered-by`. A configuration that leaves `labels` out plans to remove them: declare them, or add `labels` to `ignore_changes` to leave them alone. `team` blocks are not captured by the import, matching the way `team` behaves on most other resources: they are managed only once declared, and the import has no configuration to read that from. The first plan after importing re-asserts whatever the configuration declares for them.
 
 Note that the API answers a read of a telemetry source your API token cannot see with `404` rather than `403`, which is indistinguishable from a deleted one. Refreshing with a token that lacks access to the source — one scoped to teams the source is not assigned to, for example — drops it from the state, and the next apply creates a second one. Use a token with access to every telemetry source the configuration manages.

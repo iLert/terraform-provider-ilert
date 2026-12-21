@@ -109,7 +109,7 @@ func resourceService() *schema.Resource {
 		DeleteContext: resourceServiceDelete,
 		Exists:        resourceServiceExists,
 		Importer: &schema.ResourceImporter{
-			StateContext: schema.ImportStatePassthroughContext,
+			StateContext: resourceServiceImport,
 		},
 		Timeouts: &schema.ResourceTimeout{
 			Create: schema.DefaultTimeout(10 * time.Minute),
@@ -360,6 +360,49 @@ func resourceServiceDelete(ctx context.Context, d *schema.ResourceData, m any) d
 
 	d.SetId("")
 	return nil
+}
+
+// resourceServiceImport takes the labels of the service into the state along with its
+// id. Every read after it keeps them, as it does for a configuration that declares them.
+// flattenLabels leaves labels out of the state until the configuration declares them, and
+// an import starts from the id alone, so before this the import left every label out:
+// Terraform generated `labels = {}` for an imported service, the code the web app exports
+// planned to add the labels the service already had, and changing one label later
+// removed all the others without the plan showing it, since an update replaces the
+// labels with the ones it sends. See iLert/engineering-tasks#3110.
+func resourceServiceImport(ctx context.Context, d *schema.ResourceData, m any) ([]*schema.ResourceData, error) {
+	client := m.(*ilert.Client)
+
+	serviceID, err := strconv.ParseInt(d.Id(), 10, 64)
+	if err != nil {
+		return nil, unconvertibleIDErr(d.Id(), err)
+	}
+
+	var service *ilert.Service
+	err = resource.RetryContext(ctx, d.Timeout(schema.TimeoutRead), func() *resource.RetryError {
+		r, err := client.GetService(&ilert.GetServiceInput{ServiceID: ilert.Int64(serviceID)})
+		if err != nil {
+			if _, ok := err.(*ilert.RetryableAPIError); ok {
+				time.Sleep(2 * time.Second)
+				return resource.RetryableError(fmt.Errorf("waiting for service with id '%s' to be imported, error: %s", d.Id(), err.Error()))
+			}
+			return resource.NonRetryableError(fmt.Errorf("could not import a service with ID %s, error: %s", d.Id(), err.Error()))
+		}
+		service = r.Service
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if service == nil {
+		return nil, fmt.Errorf("could not import a service with ID %s: empty response", d.Id())
+	}
+
+	if err := d.Set("labels", flattenLabelsAll(service.Labels)); err != nil {
+		return nil, err
+	}
+
+	return []*schema.ResourceData{d}, nil
 }
 
 func resourceServiceExists(d *schema.ResourceData, m any) (bool, error) {
