@@ -1,5 +1,10 @@
 # Changelog
 
+## 21.12.2026, Version 2.31.1
+
+- fix importing an `ilert_service` or an `ilert_telemetry_source` leaving its labels out of the state. Labels are managed only once the configuration declares them, and an import starts from the id alone, so the import treated them as undeclared: Terraform generated `labels = {}` for an imported service, the code the web app exports planned to add the labels the service already had, and changing one label later removed all the others without the plan showing it, since an update replaces the labels with the ones it sends. The import now takes every label into the state, and the reads after it keep them, as for a configuration that declares them. The reserved `ilert.com/discovered-by` label of a telemetry source stays out of the state [#177](https://github.com/iLert/terraform-provider-ilert/pull/177)
+- **Upgrade note:** an import with a configuration that leaves `labels` out now plans to remove the labels of the service or telemetry source, where before they stayed unmanaged. Declare them, as the code the web app exports does, or add `labels` to `ignore_changes` to leave them to the web app. Services and telemetry sources already in the state plan as before, so the labels of one imported with an earlier version are still missing from its state: before declaring labels on it for the first time, remove it with `terraform state rm` and import it again, and the plan shows which labels the change removes [#177](https://github.com/iLert/terraform-provider-ilert/pull/177)
+
 ## 23.11.2026, Version 2.31.0
 
 - add the `ilert_agent` resource and data source, an AI agent with the MCP servers it can call tools on, their tools and the values of tool inputs it is given. Agents are early access: the provider calls the API at `/api/beta/agents` with the `ilert-beta` header it requires there, with `ilert-go` v4.3.0, and it may change or be removed while it is in early access [#174](https://github.com/iLert/terraform-provider-ilert/pull/174)
