@@ -390,8 +390,8 @@ func TestResourceServiceImport_WithoutLabels(t *testing.T) {
 // The plans after an import. The code the web app exports declares the labels of the
 // service, and plans no change. A configuration that changes one label plans the removal
 // of the others, which the update carries out, since the API replaces the labels with
-// the ones it is sent. Before #3110 the first planned to add every label again, and the
-// second showed only the changed label while the apply removed the others.
+// the ones it is sent. Before the fix the first planned to add every label again, and
+// the second showed only the changed label while the apply removed the others.
 func TestServicePlan_AfterImport(t *testing.T) {
 	state := importedServiceState(t)
 	plan := func(t *testing.T, labels map[string]any) *terraform.InstanceDiff {

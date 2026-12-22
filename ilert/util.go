@@ -61,6 +61,7 @@ func derefTeamShortList(teams *[]ilert.TeamShort) []ilert.TeamShort {
 
 // flattenLabelsAll exposes every label the API returned. Data sources report what is on
 // the server rather than reconciling a configuration, so they have nothing to gate on.
+// Imports have no configuration yet and take over every label, see resourceServiceImport.
 func flattenLabelsAll(labels *map[string]string) map[string]any {
 	result := make(map[string]any)
 	if labels == nil {
