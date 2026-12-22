@@ -32,7 +32,9 @@ func Bool(v bool) *bool {
 // absent from a write (verified 09.09.2026), so a configuration that never declared them
 // keeps them unmanaged — writing them into state would make the next plan propose their
 // removal and the next apply carry it out, silently taking over labels set in the web
-// app. A configuration that does declare them sees drift as a normal diff.
+// app. A configuration that does declare them sees drift as a normal diff. An import
+// puts every label into the state, see resourceServiceImport, and the reads after it
+// keep them as declared.
 func flattenLabels(labels *map[string]string, d *schema.ResourceData, key string) map[string]any {
 	result := make(map[string]any)
 	if labels == nil {
@@ -59,6 +61,7 @@ func derefTeamShortList(teams *[]ilert.TeamShort) []ilert.TeamShort {
 
 // flattenLabelsAll exposes every label the API returned. Data sources report what is on
 // the server rather than reconciling a configuration, so they have nothing to gate on.
+// Imports have no configuration yet and take over every label, see resourceServiceImport.
 func flattenLabelsAll(labels *map[string]string) map[string]any {
 	result := make(map[string]any)
 	if labels == nil {

@@ -94,7 +94,7 @@ func resourceTelemetrySource() *schema.Resource {
 		DeleteContext: resourceTelemetrySourceDelete,
 		Exists:        resourceTelemetrySourceExists,
 		Importer: &schema.ResourceImporter{
-			StateContext: schema.ImportStatePassthroughContext,
+			StateContext: resourceTelemetrySourceImport,
 		},
 		Timeouts: &schema.ResourceTimeout{
 			Create: schema.DefaultTimeout(10 * time.Minute),
@@ -329,6 +329,46 @@ func resourceTelemetrySourceDelete(ctx context.Context, d *schema.ResourceData, 
 
 	d.SetId("")
 	return nil
+}
+
+// resourceTelemetrySourceImport takes the labels of the telemetry source into the state
+// along with its id, for the reasons given at resourceServiceImport. The reserved
+// discovered-by label stays out of the state, as on every read.
+func resourceTelemetrySourceImport(ctx context.Context, d *schema.ResourceData, m any) ([]*schema.ResourceData, error) {
+	client := m.(*ilert.Client)
+
+	telemetrySourceID, err := strconv.ParseInt(d.Id(), 10, 64)
+	if err != nil {
+		return nil, unconvertibleIDErr(d.Id(), err)
+	}
+
+	var telemetrySource *ilert.TelemetrySource
+	err = resource.RetryContext(ctx, d.Timeout(schema.TimeoutRead), func() *resource.RetryError {
+		r, err := client.GetTelemetrySource(&ilert.GetTelemetrySourceInput{TelemetrySourceID: ilert.Int64(telemetrySourceID), Include: telemetrySourceInclude()})
+		if err != nil {
+			if _, ok := err.(*ilert.RetryableAPIError); ok {
+				time.Sleep(2 * time.Second)
+				return resource.RetryableError(fmt.Errorf("waiting for telemetry source with id '%s' to be imported, error: %s", d.Id(), err.Error()))
+			}
+			return resource.NonRetryableError(fmt.Errorf("could not import a telemetry source with ID %s, error: %s", d.Id(), err.Error()))
+		}
+		telemetrySource = r.TelemetrySource
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if telemetrySource == nil {
+		return nil, fmt.Errorf("could not import a telemetry source with ID %s: empty response", d.Id())
+	}
+
+	labels := flattenLabelsAll(telemetrySource.Labels)
+	delete(labels, telemetrySourceDiscoveredByLabel)
+	if err := d.Set("labels", labels); err != nil {
+		return nil, err
+	}
+
+	return []*schema.ResourceData{d}, nil
 }
 
 func resourceTelemetrySourceExists(d *schema.ResourceData, m any) (bool, error) {

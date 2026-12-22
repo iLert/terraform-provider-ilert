@@ -1,7 +1,11 @@
 package ilert
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -227,5 +231,34 @@ func TestBuildTelemetrySource_OmitsServerStampedLabel(t *testing.T) {
 	}
 	if (*source.Labels)["env"] != "production" {
 		t.Fatalf("Labels = %v, want the user's own label sent", *source.Labels)
+	}
+}
+
+// The import takes the labels of a telemetry source into the state, like the import of
+// a service (iLert/engineering-tasks#3110), without the label the API stamps onto it.
+func TestResourceTelemetrySourceImport_TakesOverLabels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/telemetry-sources/7" {
+			t.Errorf("got %s %s, want GET /api/telemetry-sources/7", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":7,"name":"checkout","type":"OTEL","labels":{"stage":"prod","ilert.com/discovered-by":"checkout"}}`))
+	}))
+	t.Cleanup(server.Close)
+
+	d := resourceTelemetrySource().Data(nil)
+	d.SetId("7")
+	client := ilertapi.NewClient(ilertapi.WithAPIEndpoint(server.URL), ilertapi.WithAPIToken("test"))
+	imported, err := resourceTelemetrySourceImport(context.Background(), d, client)
+	if err != nil {
+		t.Fatalf("unexpected error importing telemetry source: %v", err)
+	}
+	if len(imported) != 1 {
+		t.Fatalf("imported %d resources, want 1", len(imported))
+	}
+
+	want := map[string]any{"stage": "prod"}
+	if got := imported[0].Get("labels").(map[string]any); !reflect.DeepEqual(got, want) {
+		t.Fatalf("labels = %v, want %v without %s", got, want, telemetrySourceDiscoveredByLabel)
 	}
 }

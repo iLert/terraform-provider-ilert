@@ -1,11 +1,16 @@
 package ilert
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 	ilertapi "github.com/iLert/ilert-go/v4"
 )
 
@@ -314,4 +319,115 @@ func TestTransformService_LeavesUndeclaredLabelsUnmanaged(t *testing.T) {
 	if got := d.Get("labels").(map[string]any); len(got) != 0 {
 		t.Fatalf("labels = %v, want them left out of state so they stay unmanaged", got)
 	}
+}
+
+// importService runs the import of service 7 against an API that answers its read with
+// the given body.
+func importService(t *testing.T, body string) *schema.ResourceData {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/services/7" {
+			t.Errorf("got %s %s, want GET /api/services/7", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+
+	d := resourceService().Data(nil)
+	d.SetId("7")
+	client := ilertapi.NewClient(ilertapi.WithAPIEndpoint(server.URL), ilertapi.WithAPIToken("test"))
+	imported, err := resourceServiceImport(context.Background(), d, client)
+	if err != nil {
+		t.Fatalf("unexpected error importing service: %v", err)
+	}
+	if len(imported) != 1 {
+		t.Fatalf("imported %d resources, want 1", len(imported))
+	}
+	return imported[0]
+}
+
+// importedServiceState imports service 7, which has three labels, and refreshes it, as
+// Terraform does right after an import, and returns the state that leaves.
+func importedServiceState(t *testing.T) *terraform.InstanceState {
+	t.Helper()
+	d := importService(t, `{"id":7,"name":"Checkout API","labels":{"sla-tier":"gold","stage":"prod","customer-id":"c-0001"}}`)
+
+	refreshed := resourceService().Data(d.State())
+	labels := map[string]string{"sla-tier": "gold", "stage": "prod", "customer-id": "c-0001"}
+	if err := transformServiceResource(&ilertapi.Service{
+		Name:              "Checkout API",
+		Status:            "OPERATIONAL",
+		ShowUptimeHistory: true,
+		Labels:            &labels,
+	}, refreshed); err != nil {
+		t.Fatalf("unexpected error transforming service: %v", err)
+	}
+	return refreshed.State()
+}
+
+// Regression for iLert/engineering-tasks#3110: the import left the labels of a service
+// out of the state, since they were not declared yet, so the code Terraform generated
+// for it said `labels = {}` and the reads after it kept them out. The import takes them
+// over now, and the refresh after it keeps them.
+func TestResourceServiceImport_TakesOverLabels(t *testing.T) {
+	state := importedServiceState(t)
+
+	want := map[string]any{"sla-tier": "gold", "stage": "prod", "customer-id": "c-0001"}
+	if got := resourceService().Data(state).Get("labels").(map[string]any); !reflect.DeepEqual(got, want) {
+		t.Fatalf("labels = %v, want every label of the service: %v", got, want)
+	}
+}
+
+func TestResourceServiceImport_WithoutLabels(t *testing.T) {
+	d := importService(t, `{"id":7,"name":"Checkout API"}`)
+
+	if got := d.Get("labels").(map[string]any); len(got) != 0 {
+		t.Fatalf("labels = %v, want none", got)
+	}
+}
+
+// The plans after an import. The code the web app exports declares the labels of the
+// service, and plans no change. A configuration that changes one label plans the removal
+// of the others, which the update carries out, since the API replaces the labels with
+// the ones it is sent. Before the fix the first planned to add every label again, and
+// the second showed only the changed label while the apply removed the others.
+func TestServicePlan_AfterImport(t *testing.T) {
+	state := importedServiceState(t)
+	plan := func(t *testing.T, labels map[string]any) *terraform.InstanceDiff {
+		t.Helper()
+		config := terraform.NewResourceConfigRaw(map[string]any{"name": "Checkout API", "labels": labels})
+		diff, err := schema.InternalMap(resourceService().Schema).Diff(context.Background(), state, config, nil, nil, true)
+		if err != nil {
+			t.Fatalf("unexpected error diffing: %v", err)
+		}
+		return diff
+	}
+
+	t.Run("exported configuration", func(t *testing.T) {
+		diff := plan(t, map[string]any{"sla-tier": "gold", "stage": "prod", "customer-id": "c-0001"})
+		if diff == nil {
+			return
+		}
+		for key, attr := range diff.Attributes {
+			if attr.Old != attr.New || attr.NewRemoved {
+				t.Errorf("unexpected diff on %s: %q => %q", key, attr.Old, attr.New)
+			}
+		}
+	})
+
+	t.Run("one label changed", func(t *testing.T) {
+		diff := plan(t, map[string]any{"sla-tier": "platinum"})
+		if diff == nil {
+			t.Fatal("expected a diff")
+		}
+		for _, key := range []string{"labels.stage", "labels.customer-id"} {
+			if attr := diff.Attributes[key]; attr == nil || !attr.NewRemoved {
+				t.Errorf("expected the plan to remove %s, got %v", key, attr)
+			}
+		}
+		if attr := diff.Attributes["labels.sla-tier"]; attr == nil || attr.Old != "gold" || attr.New != "platinum" {
+			t.Errorf("expected labels.sla-tier to change from gold to platinum, got %v", attr)
+		}
+	})
 }
