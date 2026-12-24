@@ -1,31 +1,200 @@
 name: release
+
 on:
-   push:
-      tags:
-         - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, as in CHANGELOG.md and without a v (for example 2.32.0)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
-   goreleaser:
-      runs-on: ubuntu-latest
-      steps:
-         - name: Checkout
-           uses: actions/checkout@v3
-         - name: Unshallow
-           run: git fetch --prune --unshallow
-         - name: Set up Go
-           uses: actions/setup-go@v3
-           with:
-              go-version: 1.23
-         - name: Import GPG key
-           id: import_gpg
-           uses: paultyng/ghaction-import-gpg@v2.1.0
-           env:
-              GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-              PASSPHRASE: ${{ secrets.PASSPHRASE }}
-         - name: Run GoReleaser
-           uses: goreleaser/goreleaser-action@v6
-           with:
-              version: "~> v2"
-              args: release --clean
-           env:
-              GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
-              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  check:
+    name: Check the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the branch, go.mod, CHANGELOG.md, the tag and the Terraform Registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo "::error::Releases are made from $DEFAULT_BRANCH, not from $GITHUB_REF_NAME."
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::$VERSION is not a version (MAJOR.MINOR.PATCH, without a v)."
+            exit 1
+          fi
+          module="$(sed -n 's/^module //p' go.mod)"
+          if [[ "$module" != */"v${VERSION%%.*}" ]]; then
+            echo "::error::go.mod has the module $module, which cannot have version $VERSION."
+            exit 1
+          fi
+          entry="$(sed -n '/^## /{p;q;}' CHANGELOG.md)"
+          if [[ ! "$entry " =~ ^"## "[0-9]{2}\.[0-9]{2}\.[0-9]{4}", Version $VERSION " ]]; then
+            echo "::error::The first entry in CHANGELOG.md is not for version $VERSION: $entry"
+            exit 1
+          fi
+          if output="$(gh api "repos/$REPO/git/ref/tags/v$VERSION" 2>&1)"; then
+            echo "::error::Tag v$VERSION exists already."
+            exit 1
+          fi
+          if ! grep -q 'HTTP 404' <<< "$output"; then
+            echo "$output"
+            echo "::error::Could not check whether tag v$VERSION exists."
+            exit 1
+          fi
+          # Users have the checksums of a published version in their lock files, so it cannot be published again.
+          published="$(curl --fail --silent --show-error --retry 3 https://registry.terraform.io/v1/providers/iLert/ilert/versions |
+            jq --arg version "$VERSION" '.versions | any(.version == $version)')" || true
+          if [ "$published" = true ]; then
+            echo "::error::Version $VERSION is in the Terraform Registry already. Release a new version."
+            exit 1
+          fi
+          if [ "$published" != false ]; then
+            echo "::error::Could not check whether version $VERSION was published before."
+            exit 1
+          fi
+
+  ci:
+    name: CI
+    needs: check
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+
+  build:
+    name: Build and sign
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Tag the commit in this checkout, where GoReleaser reads the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: git tag "v$VERSION"
+
+      - name: Build the zip files and their checksums
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --clean
+
+      - name: Sign the checksums
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          PASSPHRASE: ${{ secrets.PASSPHRASE }}
+          SUMS: dist/terraform-provider-ilert_${{ inputs.version }}_SHA256SUMS
+        run: |
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
+          gpg --batch --import <<< "$GPG_PRIVATE_KEY"
+          # The registry needs a binary signature, so without --armor.
+          gpg --batch --pinentry-mode loopback --passphrase-fd 3 --output "$SUMS.sig" --detach-sign "$SUMS" 3<<< "$PASSPHRASE"
+          gpg --batch --verify "$SUMS.sig" "$SUMS"
+
+      - name: Keep the files for the next job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/*.zip
+            dist/*_SHA256SUMS
+            dist/*_SHA256SUMS.sig
+          if-no-files-found: error
+
+  github-release:
+    name: Tag and create the GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Get the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ inputs.version }}
+          SUMS: terraform-provider-ilert_${{ inputs.version }}_SHA256SUMS
+        run: |
+          # gh uses a tag that was created since the check, whatever commit it is on.
+          if commit="$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha 2> /dev/null)" && [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::Tag $TAG exists on commit $commit, but this run tested $GITHUB_SHA."
+            exit 1
+          fi
+          # gh release view also finds a draft release by the tag it would get when published.
+          if draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null)"; then
+            if [ "$draft" = true ]; then
+              echo "::error::A draft release for $TAG exists. Delete it, then use Re-run failed jobs: this job creates the tag and the release."
+              exit 1
+            fi
+            echo "Release $TAG exists already, leaving it unchanged."
+            exit 0
+          fi
+          # "Latest" stays on the highest version, so a fix for an older line does not take it.
+          tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")')"
+          newest="$(printf '%s\n' "$tags" "$TAG" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
+          latest=false
+          if [ "$newest" = "$TAG" ]; then
+            latest=true
+          fi
+          cd dist
+          sha256sum --check --strict "$SUMS"
+          # gh uploads the files to a draft and publishes it when all are there, so the registry finds a complete release.
+          gh release create "$TAG" ./*.zip "$SUMS" "$SUMS.sig" --target "$GITHUB_SHA" --generate-notes --title "$TAG" --latest="$latest"
+
+      - name: Wait for the Terraform Registry
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          # GitHub notifies the registry, which checks the signature and the files before it adds the version.
+          for _ in {1..20}; do
+            if curl --fail --silent --show-error https://registry.terraform.io/v1/providers/iLert/ilert/versions |
+              jq --exit-status --arg version "$VERSION" '.versions | any(.version == $version)' > /dev/null; then
+              echo "Version $VERSION is in the Terraform Registry."
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::warning::v$VERSION is released on GitHub, but not in the Terraform Registry yet. See Releases in CONTRIBUTING.md."

@@ -1,0 +1,64 @@
+name: Bug report
+description: "Report something in the ilert Terraform provider that does not work as documented."
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        Please remove API keys, integration keys, tokens and passwords from everything you paste here. To report a security vulnerability, follow the [security policy](https://github.com/iLert/terraform-provider-ilert/security/policy) instead of opening an issue.
+  - type: input
+    id: version
+    attributes:
+      label: "Provider version"
+      description: "Shown by `terraform version` in the directory of your configuration."
+      placeholder: "v2.32.0"
+    validations:
+      required: true
+  - type: input
+    id: terraform
+    attributes:
+      label: "Terraform or OpenTofu version"
+      placeholder: "Terraform v1.17.3 on linux_amd64"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, and what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: "Configuration to reproduce"
+      description: "A minimal Terraform configuration that shows the problem, with keys removed."
+      render: hcl
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Plan or error output"
+      description: "The plan or the error message. Logs written with `TF_LOG` or `debug = true` can contain secrets, so check them before you paste them."
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the [existing issues](https://github.com/iLert/terraform-provider-ilert/issues?q=is%3Aissue) and this is not a duplicate.
+          required: true
+        - label: I removed keys, tokens and other secrets from this report.
+          required: true

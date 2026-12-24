@@ -1,0 +1,5 @@
+# GitHub supports queue in concurrency (queue: max), but actionlint 1.7.12 does not know it yet.
+paths:
+  .github/workflows/release.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

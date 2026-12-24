@@ -1,0 +1,19 @@
+version: "2"
+
+linters:
+  default: standard
+  settings:
+    errcheck:
+      exclude-functions:
+        # Set fails only if a value does not match the schema, which is a bug of the provider.
+        - (*github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema.ResourceData).Set
+  exclusions:
+    rules:
+      # Moving off the deprecated parts of the plugin SDK belongs to its update.
+      - linters:
+          - staticcheck
+        text: "SA1019: .*github.com/hashicorp/terraform-plugin-sdk/v2/"
+
+formatters:
+  enable:
+    - gofmt

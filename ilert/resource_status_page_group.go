@@ -299,7 +299,9 @@ func resourceStatusPageGroupImport(ctx context.Context, d *schema.ResourceData, 
 		return nil, fmt.Errorf("invalid import ID format, expected: status_page_id/group_id, got: %s", d.Id())
 	}
 
-	statusPageID, err := strconv.ParseInt(parts[0], 10, 64)
+	// bit size 0 is that of an int, so an id that does not fit into one is refused
+	// instead of cut off to another id, which could happen in the 32-bit builds
+	statusPageID, err := strconv.ParseInt(parts[0], 10, 0)
 	if err != nil {
 		return nil, fmt.Errorf("invalid status_page_id: %s", err)
 	}

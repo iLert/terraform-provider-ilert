@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Provider documentation
+    url: https://registry.terraform.io/providers/iLert/ilert/latest/docs
+    about: "Reference documentation for every resource and data source."
+  - name: ilert support
+    url: https://docs.ilert.com/knowledge-base/contact
+    about: Questions about your ilert account or the ilert platform.
+  - name: Report a security vulnerability
+    url: https://github.com/iLert/terraform-provider-ilert/security/policy
+    about: Please report vulnerabilities privately, as described in the security policy.

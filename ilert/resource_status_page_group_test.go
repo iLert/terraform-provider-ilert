@@ -2,8 +2,10 @@ package ilert
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
@@ -55,5 +57,30 @@ func TestResourceStatusPageGroupDelete_ReportsOtherErrors(t *testing.T) {
 	}
 	if d.Id() != "2" {
 		t.Errorf("id = %q, want it kept in the state", d.Id())
+	}
+}
+
+// An id that does not fit into 32 bits must not be cut off, 4294967297 would become 1
+// and the group be looked up on another status page. The 32-bit builds refuse it.
+func TestResourceStatusPageGroupImport_KeepsLargeStatusPageID(t *testing.T) {
+	const id = "4294967297"
+	d := resourceStatusPageGroup().TestResourceData()
+	d.SetId(id + "/2")
+
+	_, err := resourceStatusPageGroupImport(context.Background(), d, nil)
+	if strconv.IntSize == 32 {
+		if err == nil {
+			t.Errorf("status page %s was imported as %v, want an error", id, d.Get("status_page.0.id"))
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := fmt.Sprint(d.Get("status_page.0.id")); got != id {
+		t.Errorf("status page id = %s, want %s", got, id)
+	}
+	if d.Id() != "2" {
+		t.Errorf("id = %q, want the id of the group", d.Id())
 	}
 }
