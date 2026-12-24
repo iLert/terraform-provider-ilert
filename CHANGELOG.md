@@ -1,5 +1,12 @@
 # Changelog
 
+## 23.12.2026, Version 2.32.0
+
+- build the provider with Go 1.27 instead of 1.23, which is out of support, and update `golang.org/x/net`, `google.golang.org/grpc` and the other modules in it. This fixes all known vulnerabilities in the code it uses, most of them in Go's standard library. The resources, the data sources and the requests to ilert stay the same [#178](https://github.com/iLert/terraform-provider-ilert/pull/178)
+- **Upgrade note:** on a Mac, the provider now needs macOS 13 or later, the oldest version that Go 1.27 supports. Version 2.31.0 ran on macOS 11 and later [#178](https://github.com/iLert/terraform-provider-ilert/pull/178)
+- fix the import of an `ilert_status_page_group` cutting off a status page id above 2147483647 on 32-bit platforms, so that it looked for another status page. It now fails with an error there [#178](https://github.com/iLert/terraform-provider-ilert/pull/178)
+- projects that import the provider as a Go module now need Go 1.26 or later instead of 1.23 [#178](https://github.com/iLert/terraform-provider-ilert/pull/178)
+
 ## 23.11.2026, Version 2.31.0
 
 - add the `ilert_agent` resource and data source, an AI agent with the MCP servers it can call tools on, their tools and the values of tool inputs it is given. Agents are early access: the provider calls the API at `/api/beta/agents` with the `ilert-beta` header it requires there, with `ilert-go` v4.3.0, and it may change or be removed while it is in early access [#174](https://github.com/iLert/terraform-provider-ilert/pull/174)
