@@ -8,7 +8,7 @@ description: |-
 
 # ilert_connection
 
-A [connection](https://docs.ilert.com/getting-started/intro#connectors-and-connections-outbond-integrations) is created at the alert source level and uses its [connector](connector.html) to perform a concrete action.
+A [connection](https://docs.ilert.com/getting-started/intro#connectors-and-connections-outbond-integrations) is created at the alert source level and uses its [connector](https://registry.terraform.io/providers/iLert/ilert/latest/docs/resources/connector) to perform a concrete action.
 
 > WARNING - this resource is deprecated - please use alert-actions - for more information see https://docs.ilert.com/rest-api/api-version-history#renaming-connections-to-alert-actions
 
