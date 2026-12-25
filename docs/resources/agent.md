@@ -9,9 +9,9 @@ description: |-
 
 # ilert_agent
 
-An agent is an AI agent in ilert. It acts through the tools of the MCP servers it is given, which reach other systems with the [credentials](credential.html) they authenticate with.
+An agent is an AI agent in ilert. It acts through the tools of the MCP servers it is given, which reach other systems with the [credentials](https://registry.terraform.io/providers/iLert/ilert/latest/docs/resources/credential) they authenticate with.
 
-~> **Early access:** agents are an [early access](https://docs.ilert.com/developer-docs/rest-api/api-reference/introduction/early-access) resource of the ilert API, and disabled by default: add `"agents"` (for `/api/beta/agents`) to `early_access_enabled` in the [provider configuration](../index.html#early-access) to use this resource and its data source. The provider sends the `ilert-beta` header the API requires for them. They may change or be removed, and so may this resource, even in a minor version of the provider.
+~> **Early access:** agents are an [early access](https://docs.ilert.com/developer-docs/rest-api/api-reference/introduction/early-access) resource of the ilert API, and disabled by default: add `"agents"` (for `/api/beta/agents`) to `early_access_enabled` in the [provider configuration](https://registry.terraform.io/providers/iLert/ilert/latest/docs#early-access) to use this resource and its data source. The provider sends the `ilert-beta` header the API requires for them. They may change or be removed, and so may this resource, even in a minor version of the provider.
 
 ## Example Usage
 
@@ -81,7 +81,7 @@ The names of the servers and of their tools are listed by the API at `GET /api/b
 
 - `name` - (Required) The name of the server. A built-in server is referenced by its name, such as `ilert-workforce-github-mcp`, not by its short name `github`. A custom server takes a name of its own.
 - `active` - (Optional) Whether the agent uses the server. Default: `true`.
-- `credential_id` - (Optional) The ID of the [credential](credential.html) the server authenticates with. The credential has to be in the `MCP` category and readable with the API token of the provider. A custom server takes its URL from the credential, whose `sub_category` is `custom`.
+- `credential_id` - (Optional) The ID of the [credential](https://registry.terraform.io/providers/iLert/ilert/latest/docs/resources/credential) the server authenticates with. The credential has to be in the `MCP` category and readable with the API token of the provider. A custom server takes its URL from the credential, whose `sub_category` is `custom`.
 - `display_name` - (Optional) The name a custom server is shown with.
 - `brand` - (Optional) The icon a custom server is shown with, for example `aws`, `datadog` or `generic`.
 

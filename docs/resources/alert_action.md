@@ -8,7 +8,7 @@ description: |-
 
 # ilert_alert_action
 
-An [alert_action](https://docs.ilert.com/getting-started/readme#connectors-and-alert-actions-aka-outbound-integrations) is created at the alert source level and uses its [connector](connector.html) to perform a specified action.
+An [alert_action](https://docs.ilert.com/getting-started/readme#connectors-and-alert-actions-aka-outbound-integrations) is created at the alert source level and uses its [connector](https://registry.terraform.io/providers/iLert/ilert/latest/docs/resources/connector) to perform a specified action.
 
 ## Example Usage
 

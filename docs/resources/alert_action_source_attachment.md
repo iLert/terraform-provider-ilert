@@ -10,7 +10,7 @@ description: |-
 
 Manages **one** attachment between an alert action and an alert source. Each Terraform resource owns exactly one tuple `(alert_action_id, alert_source_id)`.
 
-Use this resource instead of the [`alert_source` block on `ilert_alert_action`](alert_action.html) when:
+Use this resource instead of the [`alert_source` block on `ilert_alert_action`](https://registry.terraform.io/providers/iLert/ilert/latest/docs/resources/alert_action) when:
 
 - multiple teams or modules need to attach **their own** alert sources to a **shared** alert action, and
 - no single owner should manage the full list of attached sources.

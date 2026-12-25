@@ -19,7 +19,30 @@ resource "ilert_user" "example" {
   email      = "example@example.com"
 }
 
-# example for recurring schedule
+# example for a weekly rotation: engineers take turns in the order listed, each on call for 7 days
+variable "on_call_user_ids" {
+  description = "IDs of the engineers in rotation order, for example from ilert_user resources"
+  type        = list(string)
+}
+
+resource "ilert_schedule" "example_weekly_rotation" {
+  name     = "example_weekly_rotation"
+  timezone = "Europe/Berlin"
+  type     = "RECURRING"
+  schedule_layer {
+    name      = "primary"
+    starts_on = "2027-01-04T09:00"
+    rotation  = "P7D"
+    dynamic "user" {
+      for_each = var.on_call_user_ids
+      content {
+        id = user.value
+      }
+    }
+  }
+}
+
+# example for recurring schedule with a time restriction
 resource "ilert_schedule" "example_recurring" {
   name     = "example_recurring"
   timezone = "Europe/Berlin"
@@ -77,11 +100,11 @@ The following arguments are supported:
 
 - `name` - (Required) The name of the schedule layer.
 - `starts_on` - (Required) The starting date and time of the schedule layer as a date time string in ISO format. For ex. `2022-08-30T00:00`
-- `ends_on` - (Optional) The starting date and time of the schedule layer as a date time string in ISO format. For ex. `2022-08-30T00:00`
-- `user` - (Required) One or more [user](#user-arguments) blocks.
-- `rotation` - (Optional) The duration of the schedule per user in ISO format. For ex. `P7D` (7 Days) or `PT8H` (8 Hours)
+- `ends_on` - (Optional) The ending date and time of the schedule layer as a date time string in ISO format. For ex. `2022-08-30T00:00`
+- `user` - (Required) One or more [user](#user-arguments) blocks. Users rotate in the order in which the blocks are declared: the first user takes the first shift, starting at `starts_on`.
+- `rotation` - (Required) The duration of the schedule per user in ISO format. For ex. `P7D` (7 Days) or `PT8H` (8 Hours)
 - `restriction_type` - (Optional) The type of time restrictions. Allowed values are: `TIMES_OF_WEEK`
-- `restriction` - (Optiomal) One or more [restriction](#restriction-arguments) blocks.
+- `restriction` - (Optional) One or more [restriction](#restriction-arguments) blocks.
 
 #### User Arguments
 
@@ -103,7 +126,7 @@ The following arguments are supported:
 
 - `user` - (Required) The ID of the user.
 - `start` - (Required) The start of the shift as a date time string in ISO format. For ex. `2022-08-30T00:00`
-- `end` - (Required) The start of the shift as a date time string in ISO format. For ex. `2022-08-30T00:00`
+- `end` - (Required) The end of the shift as a date time string in ISO format. For ex. `2022-08-30T00:00`
 
 #### Team Arguments
 

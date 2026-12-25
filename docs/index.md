@@ -56,9 +56,9 @@ provider "ilert" {
 
 The early access APIs, and the resources and data sources built on them, are:
 
-- `actions`: [`ilert_action`](r/action.html)
-- `agents`: [`ilert_agent`](r/agent.html)
-- `credentials`: [`ilert_credential`](r/credential.html)
+- `actions`: [`ilert_action`](https://registry.terraform.io/providers/iLert/ilert/latest/docs/resources/action)
+- `agents`: [`ilert_agent`](https://registry.terraform.io/providers/iLert/ilert/latest/docs/resources/agent)
+- `credentials`: [`ilert_credential`](https://registry.terraform.io/providers/iLert/ilert/latest/docs/resources/credential)
 
 A configuration exported from the web app with "Export to Terraform" contains only the resources, so add the early access APIs it uses to `early_access_enabled` in your provider configuration.
 
