@@ -6,6 +6,7 @@ import (
 	"log"
 	"strconv"
 	"time"
+	_ "time/tzdata" // the timezones of schedules, for systems that come without them
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
@@ -47,8 +48,11 @@ func resourceSchedule() *schema.Resource {
 							Required: true,
 						},
 						"ends_on": {
-							Type:     schema.TypeString,
-							Optional: true,
+							// Not computed, since the plan would then hide an end date set outside of
+							// Terraform, and removing the argument would no longer remove the date.
+							Type:             schema.TypeString,
+							Optional:         true,
+							DiffSuppressFunc: suppressEquivalentLocalDateTimeDiff,
 						},
 						"user": {
 							Type:     schema.TypeList,
@@ -259,12 +263,16 @@ func buildSchedule(d *schema.ResourceData) (*ilert.Schedule, error) {
 	if val, ok := d.GetOk("schedule_layer"); ok && scheduleType == ilert.ScheduleType.Recurring {
 		vL := val.([]any)
 		sdl := make([]ilert.ScheduleLayer, 0)
+		ended := make([]ilert.ScheduleLayer, 0)
 		for _, m := range vL {
 			v := m.(map[string]any)
 			sd := ilert.ScheduleLayer{
 				Name:     v["name"].(string),
 				StartsOn: v["starts_on"].(string),
 				Rotation: v["rotation"].(string),
+			}
+			if v["ends_on"] != nil && v["ends_on"].(string) != "" {
+				sd.EndsOn = v["ends_on"].(string)
 			}
 
 			usr := make([]ilert.User, 0)
@@ -322,7 +330,20 @@ func buildSchedule(d *schema.ResourceData) (*ilert.Schedule, error) {
 				}
 				sd.Restrictions = rns
 			}
+
+			// The API replaces all layers when the list differs from the running ones, so
+			// sending a layer that has ended would create it again, and the others with it.
+			if scheduleLayerHasEnded(v, timezone) {
+				ended = append(ended, sd)
+				continue
+			}
 			sdl = append(sdl, sd)
+		}
+		// Without any layer left the client omits the list, which a new schedule is rejected
+		// for and which keeps the running layers of an existing one. The ended layers are
+		// sent then, the API ends them right away.
+		if len(sdl) == 0 && (d.Id() == "" || hasRunningScheduleLayer(d)) {
+			sdl = ended
 		}
 		schedule.ScheduleLayers = sdl
 	}
@@ -673,20 +694,92 @@ func transformScheduleResource(schedule *ilert.Schedule, d *schema.ResourceData)
 	return nil
 }
 
-func flattenScheduleLayerList(list []ilert.ScheduleLayer, d *schema.ResourceData) ([]any, error) {
-	if list == nil {
-		return make([]any, 0), nil
+// scheduleLayerHasEnded reports whether the end date of a layer has passed. Like the API
+// it compares local times in the timezone of the schedule, to the minute. A timezone Go
+// does not know, such as an offset, counts as the last one on earth to reach the date: a
+// layer taken for ended too early would be removed from the schedule while it is running.
+func scheduleLayerHasEnded(layer map[string]any, timezone string) bool {
+	endsOn, _ := layer["ends_on"].(string)
+	end, ok := parseLocalDateTime(endsOn)
+	if !ok {
+		return false
+	}
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		location = time.FixedZone("UTC-12", -12*60*60)
+	}
+	now, ok := parseLocalDateTime(time.Now().In(location).Format("2006-01-02T15:04"))
+	return ok && !end.After(now)
+}
+
+// hasRunningScheduleLayer reports whether the state has a layer that has not ended.
+func hasRunningScheduleLayer(d *schema.ResourceData) bool {
+	layers, _ := d.GetChange("schedule_layer")
+	timezone, _ := d.GetChange("timezone")
+	for _, l := range layers.([]any) {
+		layer, _ := l.(map[string]any)
+		if !scheduleLayerHasEnded(layer, timezone.(string)) {
+			return true
+		}
+	}
+	return false
+}
+
+// alignScheduleLayers returns the layer of the API for each layer in the state, or nil if
+// there is none. They are matched by index, skipping the ones that have ended, which the
+// API no longer returns. If it returns more layers than are left, an ended one may have
+// been extended outside of Terraform, which is recognized by its name.
+func alignScheduleLayers(list []ilert.ScheduleLayer, stateLayers []any, timezone string) []*ilert.ScheduleLayer {
+	ended := make([]bool, len(stateLayers))
+	surplus := len(list)
+	for i, l := range stateLayers {
+		layer, _ := l.(map[string]any)
+		ended[i] = scheduleLayerHasEnded(layer, timezone)
+		if !ended[i] {
+			surplus--
+		}
 	}
 
+	aligned := make([]*ilert.ScheduleLayer, len(stateLayers))
+	next := 0
+	for i, l := range stateLayers {
+		if next == len(list) {
+			break
+		}
+		if ended[i] {
+			layer, _ := l.(map[string]any)
+			if surplus <= 0 || layer["name"] != list[next].Name {
+				continue
+			}
+			surplus--
+		}
+		aligned[i] = &list[next]
+		next++
+	}
+	return aligned
+}
+
+func flattenScheduleLayerList(list []ilert.ScheduleLayer, d *schema.ResourceData) ([]any, error) {
 	results := make([]any, 0)
 	if val, ok := d.GetOk("schedule_layer"); ok && len(val.([]any)) > 0 {
 		vL := val.([]any)
-		for i, item := range list {
-			if vL != nil && i < len(vL) && vL[i] != nil {
+		timezone := d.Get("timezone").(string)
+		for i, item := range alignScheduleLayers(list, vL, timezone) {
+			if vL[i] != nil {
 				layerConfig, _ := vL[i].(map[string]any)
+				if item == nil {
+					// an ended layer stays in the state, any other was removed
+					if scheduleLayerHasEnded(layerConfig, timezone) {
+						results = append(results, layerConfig)
+					}
+					continue
+				}
 				result := make(map[string]any)
 				result["name"] = item.Name
 				result["starts_on"] = item.StartsOn
+				if item.EndsOn != "" {
+					result["ends_on"] = item.EndsOn
+				}
 
 				var user []any
 				if layerConfig != nil {
@@ -722,6 +815,9 @@ func flattenScheduleLayerList(list []ilert.ScheduleLayer, d *schema.ResourceData
 			result := make(map[string]any)
 			result["name"] = item.Name
 			result["starts_on"] = item.StartsOn
+			if item.EndsOn != "" {
+				result["ends_on"] = item.EndsOn
+			}
 
 			users, err := flattenUserShortList(item.Users)
 			if err != nil {

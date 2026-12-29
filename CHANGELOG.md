@@ -1,5 +1,12 @@
 # Changelog
 
+## 29.12.2026, Version 2.31.1
+
+- fix `ends_on` of a `schedule_layer` on the `ilert_schedule` resource having no effect: it was neither sent to the API nor read back, so the layer never ended and every plan showed the date as a change. Setting, changing and removing it now reaches ilert, and the Terraform export contains it. The API returns the date without seconds, so `2027-03-01T09:00:00` and `2027-03-01T09:00` are the same date and show no diff. A date with a timezone, such as `2027-03-01T09:00:00Z`, was ignored before and is now rejected by the API on apply [#180](https://github.com/iLert/terraform-provider-ilert/pull/180)
+- a layer whose `ends_on` has passed, in the timezone of the schedule, stays in the state and shows no diff. The API no longer returns such a layer, and an update no longer sends it, so it is not created again and can stay in the configuration [#180](https://github.com/iLert/terraform-provider-ilert/pull/180)
+- **Upgrade note:** the first plan after upgrading can show the removal of an `ends_on` the configuration does not have, for example an end date set in the web app. Earlier versions removed it with the next update of the schedule, whatever that changed, without showing it in the plan. Add the date to the configuration to keep it [#180](https://github.com/iLert/terraform-provider-ilert/pull/180)
+- **Upgrade note:** a layer whose configured `ends_on` has already passed is still running, since earlier versions never sent the date. The first apply after upgrading ends it, which can change who is on call. The plan shows it as an added `ends_on`: remove the date or move it before applying to keep the layer running [#180](https://github.com/iLert/terraform-provider-ilert/pull/180)
+
 ## 23.11.2026, Version 2.31.0
 
 - add the `ilert_agent` resource and data source, an AI agent with the MCP servers it can call tools on, their tools and the values of tool inputs it is given. Agents are early access: the provider calls the API at `/api/beta/agents` with the `ilert-beta` header it requires there, with `ilert-go` v4.3.0, and it may change or be removed while it is in early access [#174](https://github.com/iLert/terraform-provider-ilert/pull/174)
