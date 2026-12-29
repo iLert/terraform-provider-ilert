@@ -48,8 +48,8 @@ func resourceSchedule() *schema.Resource {
 							Required: true,
 						},
 						"ends_on": {
-							// Not computed: an end date set outside of Terraform has to show up
-							// in the plan, and could not be removed from the configuration.
+							// Not computed, since the plan would then hide an end date set outside of
+							// Terraform, and removing the argument would no longer remove the date.
 							Type:             schema.TypeString,
 							Optional:         true,
 							DiffSuppressFunc: suppressEquivalentLocalDateTimeDiff,
