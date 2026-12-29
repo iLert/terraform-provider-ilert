@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -145,6 +146,28 @@ func suppressEquivalentServiceAliasDiff(_, oldValue, newValue string, _ *schema.
 		}
 	}
 	return oldValue == strings.ToLower(javaTrim(newValue))
+}
+
+// The API cuts a local date time to the minute and returns it without seconds, so
+// `2027-03-01T09:00:00` reads back as `2027-03-01T09:00`.
+func suppressEquivalentLocalDateTimeDiff(_, oldValue, newValue string, _ *schema.ResourceData) bool {
+	oldTime, ok := parseLocalDateTime(oldValue)
+	if !ok {
+		return false
+	}
+	newTime, ok := parseLocalDateTime(newValue)
+	return ok && oldTime.Equal(newTime)
+}
+
+// parseLocalDateTime reads a date time without a timezone, cut to the minute. The result is
+// in UTC and only meant to be compared with others.
+func parseLocalDateTime(value string) (time.Time, bool) {
+	for _, layout := range []string{"2006-01-02T15:04", "2006-01-02T15:04:05"} {
+		if t, err := time.Parse(layout, value); err == nil {
+			return t.Truncate(time.Minute), true
+		}
+	}
+	return time.Time{}, false
 }
 
 // javaTrim matches Java's String.trim, which strips every character up to and including
